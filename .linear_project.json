@@ -1,0 +1,184 @@
+{
+  "initialized": true,
+  "created_at": "2026-02-06T00:00:00Z",
+  "team_key": "IPTV",
+  "team_id": "[PENDING: Create via Linear UI]",
+  "project_name": "IPTV Stream Scraper",
+  "project_slug": "iptv-stream-scraper",
+  "project_id": "[PENDING: Create via Linear UI]",
+  "meta_issue_id": "[PENDING: Create via Linear UI]",
+  "total_features": 15,
+  "description": "Production-ready IPTV stream scraper and aggregator for FTA channels and live sports with Nuxt frontend, Nitro backend, and Jellyfin integration",
+  "setup_status": "AWAITING_LINEAR_MCP_TOOLS",
+  "setup_instructions": "Linear MCP tools (mcp__arcade__Linear_*) are not available in current environment. Complete the following steps manually in Linear UI or when tools are available",
+  "issues": [
+    {
+      "number": 1,
+      "title": "BaseScraper Architecture + Database Setup",
+      "phase": "Phase 1 - FTA",
+      "priority": "urgent",
+      "status": "Todo",
+      "linear_id": "[PENDING]",
+      "description": "Create BaseScraper abstract class with common utilities, initialize SQLite database schema (channels, streams, sessions, proxy_stats, epg_programs, scraper_logs tables), and database initialization script.",
+      "test_steps": ["Run init-db.js", "Verify all tables created in SQLite", "Check schema matches app_spec database section"]
+    },
+    {
+      "number": 2,
+      "title": "Official Source Scrapers (BBC, ITV, PBS modules)",
+      "phase": "Phase 1 - FTA",
+      "priority": "urgent",
+      "status": "Todo",
+      "linear_id": "[PENDING]",
+      "description": "Implement scrapers using Puppeteer for sites requiring login/JS rendering. Modules: BBC iPlayer, ITV Hub, Channel 4/5, PBS. Extract M3U8 manifests via network interception, cache session tokens.",
+      "test_steps": ["Call /api/scrape/bbc with channel parameter", "Verify M3U8 URL returned", "Check session tokens cached in SQLite"]
+    },
+    {
+      "number": 3,
+      "title": "Aggregator Scrapers (Filmon, Freeview modules)",
+      "phase": "Phase 1 - FTA",
+      "priority": "high",
+      "status": "Todo",
+      "linear_id": "[PENDING]",
+      "description": "Implement scrapers using Cheerio for HTML parsing. Modules: Filmon.tv, Freely.tv, Freeview.co.uk. Extract M3U8 URLs from page attributes, no authentication required.",
+      "test_steps": ["Call /api/scrape/filmon with channel parameter", "Verify stream URL returned", "Confirm no authentication required"]
+    },
+    {
+      "number": 4,
+      "title": "Proxy Integration + Geo-Bypass Logic",
+      "phase": "Phase 1 - FTA",
+      "priority": "high",
+      "status": "Todo",
+      "linear_id": "[PENDING]",
+      "description": "Configure Decodo residential proxies with proxy-agent. Implement rotation strategy (random per-request), sticky sessions for logins, retry logic on 403/429, and proxy performance tracking in SQLite.",
+      "test_steps": ["Verify UK proxy connection successful", "Test rotation on 403 error", "Check proxy_stats table populated"]
+    },
+    {
+      "number": 5,
+      "title": "EPG/XMLTV Scraping + M3U Generation",
+      "phase": "Phase 1 - FTA",
+      "priority": "high",
+      "status": "Todo",
+      "linear_id": "[PENDING]",
+      "description": "Scrape program schedules from BBC/ITV/global channels. Generate XMLTV format with channel metadata. Create M3U playlists with tvg-id, logos, group-titles (separate official.m3u and fallback.m3u files).",
+      "test_steps": ["GET /api/m3u/official returns valid M3U format", "Verify tvg-id and logos included", "Validate XMLTV schema compliance"]
+    },
+    {
+      "number": 6,
+      "title": "Cron Jobs for Periodic Refresh",
+      "phase": "Phase 1 - FTA",
+      "priority": "high",
+      "status": "Todo",
+      "linear_id": "[PENDING]",
+      "description": "Implement node-cron jobs: hourly URL refresh, hourly session token refresh, daily EPG sync. Cache results in SQLite. Log all cron executions with timestamps.",
+      "test_steps": ["Trigger cron manually", "Verify SQLite updated with fresh data", "Check scraper_logs table for execution record"]
+    },
+    {
+      "number": 7,
+      "title": "Dispatcharr API Integration",
+      "phase": "Phase 1 - FTA",
+      "priority": "high",
+      "status": "Todo",
+      "linear_id": "[PENDING]",
+      "description": "POST M3U playlists and EPG to dispatcharr endpoints (/api/channels, /output/epg/*). Handle responses with channel IDs. Poll /proxy/ts/status for stream health metrics (or fallback to Puppeteer stats scraping).",
+      "test_steps": ["POST M3U to dispatcharr", "Verify channels appear in dispatcharr UI", "Check stream stats polling functional"]
+    },
+    {
+      "number": 8,
+      "title": "FTA Dashboard UI",
+      "phase": "Phase 1 - FTA",
+      "priority": "medium",
+      "status": "Todo",
+      "linear_id": "[PENDING]",
+      "description": "Build admin dashboard with: channel list grouped by region, uptime status indicators, manual scrape/test buttons, real-time logs via WebSocket, basic stats (active channels, last scrape time).",
+      "test_steps": ["Navigate to /admin", "Click scrape button for test channel", "Verify results displayed and logs updated in real-time"]
+    },
+    {
+      "number": 9,
+      "title": "TheSportsDB API Integration + Event Scheduling",
+      "phase": "Phase 2 - Sports",
+      "priority": "high",
+      "status": "Todo",
+      "linear_id": "[PENDING]",
+      "description": "Poll TheSportsDB API daily for upcoming events (EPL, NFL, NBA, NHL, Olympics). Store in SQLite sports_events table. Implement hourly check for events starting in 30-60 minutes.",
+      "test_steps": ["GET /api/sports/events returns upcoming events", "Verify events stored in SQLite", "Check hourly polling triggers correctly"]
+    },
+    {
+      "number": 10,
+      "title": "Sports Aggregator Scrapers (SportSurge, Streameast, Crackstreams)",
+      "phase": "Phase 2 - Sports",
+      "priority": "high",
+      "status": "Todo",
+      "linear_id": "[PENDING]",
+      "description": "Implement Puppeteer scrapers for JS-heavy aggregator sites. Extract stream links from iframes/data attributes. Modules: SportSurge, Streameast, Crackstreams, LiveTV.sx, Stream2Watch.",
+      "test_steps": ["Call /api/scrape/sportsurge with event ID", "Verify stream URLs extracted", "Confirm 3+ links returned for major events"]
+    },
+    {
+      "number": 11,
+      "title": "Direct Source Scrapers (Reddit, HesGoal modules)",
+      "phase": "Phase 2 - Sports",
+      "priority": "high",
+      "status": "Todo",
+      "linear_id": "[PENDING]",
+      "description": "Fallback scrapers for additional sources: HesGoal (direct embeds), Reddit r/FREEMEDIAHECKYEAH and r/soccerstreams100 (latest posts via Cheerio), RojaDirecta. Trigger when aggregators yield <3 quality links.",
+      "test_steps": ["Trigger fallback when aggregators <3 links", "Verify Reddit/HesGoal scrapers execute", "Confirm additional streams found"]
+    },
+    {
+      "number": 12,
+      "title": "FFmpeg Quality Probing + Stream Prioritization",
+      "phase": "Phase 2 - Sports",
+      "priority": "medium",
+      "status": "Todo",
+      "linear_id": "[PENDING]",
+      "description": "Use ffprobe to analyze stream quality (resolution, bitrate, codec). Prioritize by bitrate > resolution > English audio. Generate sports.m3u with top 3-5 failovers. Handle timeouts and invalid URLs gracefully.",
+      "test_steps": ["Verify ffprobe analysis returns bitrate/resolution", "Check streams sorted by quality", "Confirm timeouts handled without crashes"]
+    },
+    {
+      "number": 13,
+      "title": "Pre-Event Timer + Automated Scraping",
+      "phase": "Phase 2 - Sports",
+      "priority": "high",
+      "status": "Todo",
+      "linear_id": "[PENDING]",
+      "description": "Cron job checks SQLite for events starting in 30-60 minutes. Trigger scrapers in parallel. Implement retry logic with exponential backoff. Update M3U in dispatcharr before event start.",
+      "test_steps": ["Mock event start time 30 min from now", "Verify scraper triggers automatically", "Check M3U updated in dispatcharr pre-event"]
+    },
+    {
+      "number": 14,
+      "title": "Dispatcharr Stats Polling + Rotation Logic",
+      "phase": "Phase 2 - Sports",
+      "priority": "high",
+      "status": "Todo",
+      "linear_id": "[PENDING]",
+      "description": "Poll /proxy/ts/status every 5-10 minutes for active sports streams. Detect buffering (speed <1.0 for 3+ checks). Auto-rotate to next failover stream. Log rotation events.",
+      "test_steps": ["Mock buffering condition", "Verify rotation triggers after 3 checks", "Check rotation history logged"]
+    },
+    {
+      "number": 15,
+      "title": "Sports Dashboard UI",
+      "phase": "Phase 2 - Sports",
+      "priority": "medium",
+      "status": "Todo",
+      "linear_id": "[PENDING]",
+      "description": "Build dashboard with: event calendar (next 48 hours), stream quality display (bitrate/resolution badges), manual scrape buttons, real-time updates. Show rotation history and uptime per event.",
+      "test_steps": ["Navigate to /admin/sports", "Verify event calendar populated", "Check quality badges and real-time updates functional"]
+    }
+  ],
+  "status_summary": {
+    "done": 0,
+    "in_progress": 0,
+    "todo": 15,
+    "all_complete": false
+  },
+  "session_tracking": {
+    "current_session": 1,
+    "created_at": "2026-02-06T00:00:00Z",
+    "status": "Project initialized. Awaiting Linear MCP tool availability or manual Linear UI setup."
+  },
+  "next_issue_to_develop": {
+    "number": 1,
+    "title": "BaseScraper Architecture + Database Setup",
+    "phase": "Phase 1 - FTA",
+    "priority": "urgent",
+    "estimated_effort": "4-6 hours"
+  }
+}

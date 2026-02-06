@@ -1,0 +1,1398 @@
+<project_specification>
+  <project_name>IPTV Stream Scraper - Autonomous Live TV & Sports Aggregator</project_name>
+
+  <overview>
+    Build a production-ready, modular IPTV stream scraper and aggregator for free-to-air (FTA) English-speaking 
+    channels and live sports events. The application scrapes official sources (BBC iPlayer, ITV, PBS, etc.) and 
+    aggregators to generate curated M3U playlists with EPG metadata for integration with dispatcharr and Jellyfin. 
+    
+    The system emphasizes:
+    - Quality over quantity (~50 curated channels vs 12,000+ junk)
+    - Autonomous operation with failover and rotation
+    - Modular, maintainable architecture (BaseScraper pattern)
+    - Geo-bypass via residential proxies (Decodo)
+    - Legal compliance (official sources with UK TV license, aggregators as fallback)
+    
+    Target: Self-hosted invite-only Jellyfin ecosystem (6 concurrent streams) in New Zealand, with existing 
+    TVheadend and dispatcharr integration.
+  </overview>
+
+  <technology_stack>
+    <frontend>
+      <framework>Nuxt v4 (latest, 4.3+)</framework>
+      <styling>Tailwind CSS v4</styling>
+      <ui_components>Nuxt UI v4 (Reka UI + Tailwind Variants)</ui_components>
+      <state_management>Pinia with auto-imports</state_management>
+      <routing>File-based routing with typed router</routing>
+      <authentication>@sidebase/nuxt-auth (JWT for admin dashboard)</authentication>
+      <skills>
+        Install via init.sh:
+        - nuxt (Nuxt 4+ patterns)
+        - nuxt-ui (Nuxt UI v4 components)
+        - vue (Vue 3 Composition API)
+        - vueuse (composables library)
+        - reka-ui (headless component primitives)
+      </skills>
+    </frontend>
+    
+    <backend>
+      <runtime>Nitro v3 (Nuxt's server engine)</runtime>
+      <database>SQLite via better-sqlite3 (caching, configs, session tokens)</database>
+      <scraping>
+        - Puppeteer v23+ (headless browser for JS/logins)
+        - Cheerio v1.0+ (HTML parsing for static sites)
+        - Axios v1.7+ (HTTP requests)
+      </scraping>
+      <media_processing>FFmpeg v7+ (ffprobe for stream quality analysis)</media_processing>
+      <scheduling>node-cron v3+ (periodic scraping/refresh)</scheduling>
+      <logging>winston v3+ (structured logs)</logging>
+      <proxies>proxy-agent v6+ (Decodo residential proxy rotation)</proxies>
+      <anti_captcha>FlareSolverr (Docker container for CAPTCHA/Cloudflare bypass)</anti_captcha>
+      <security>dotenv-vault (encrypted env vars for production)</security>
+      <webhooks>node-webhooks v2+ (Slack/email notifications on failures)</webhooks>
+    </backend>
+    
+    <integration>
+      <dispatcharr>
+        Endpoint: http://10.0.35.61:9191
+        API: Swagger at /swagger
+        - POST /api/channels - Import M3U playlists
+        - GET /proxy/ts/status - Stream stats (fallback: scrape Stats page via Puppeteer)
+        - POST /output/m3u/ - Export merged playlists
+        - POST /output/epg/* - EPG/XMLTV import
+      </dispatcharr>
+      <jellyfin>Live TV via dispatcharr integration (M3U + EPG)</jellyfin>
+      <external_apis>
+        - TheSportsDB API (sports event schedules, free tier)
+        - BBC iPlayer (login with UK TV license)
+      </external_apis>
+    </integration>
+    
+    <deployment>
+      <containerization>Docker for FlareSolverr, optional app containerization</containerization>
+      <proxy_provider>Decodo (ex-Smartproxy) residential proxies ($3/GB, 100M+ IPs)</proxy_provider>
+      <hosting>Self-hosted on Ubuntu 24.04 LTS server (New Zealand)</hosting>
+      <repository>https://github.com/KeyboardDabbler/iptv-stream-scraper</repository>
+    </deployment>
+  </technology_stack>
+
+  <prerequisites>
+    <system_requirements>
+      - OS: Ubuntu 24.04 LTS (or macOS 14+/Windows 11 WSL2 for dev)
+      - Node.js: v20.11+ LTS (install via nvm)
+      - Package Manager: npm v10+ (comes with Node)
+      - Docker: v25+ (for FlareSolverr)
+      - FFmpeg: v7+ (pre-installed: sudo apt install ffmpeg)
+      - RAM: 8-16GB (for Puppeteer/scraping)
+      - Storage: 100GB SSD
+    </system_requirements>
+    
+    <framework_setup>
+      CRITICAL: Before running the autonomous agent, update security.py in the Your Claude Engineer framework:
+      
+      Add to ALLOWED_COMMANDS in security.py:
+      - 'ffmpeg'
+      - 'ffprobe'
+      - 'docker'
+      - 'docker-compose'
+      - 'pnpm' (if using instead of npm)
+      
+      This allows the coding agent to run media analysis and container commands safely.
+    </framework_setup>
+    
+    <environment_variables>
+      Create .env in project root with:
+      
+      # Proxy Configuration
+      DECODO_API_KEY=your_api_key_here
+      DECODO_USERNAME=your_username
+      DECODO_PASSWORD=your_password
+      
+      # UK Credentials (for BBC iPlayer - you have UK TV license)
+      BBC_EMAIL=your_uk_email@example.com
+      BBC_PASSWORD=your_bbc_password
+      ITV_EMAIL=your_itv_email
+      ITV_PASSWORD=your_itv_password
+      
+      # External APIs
+      THESPORTSDB_API_KEY=your_free_api_key
+      
+      # Dispatcharr Integration
+      DISPATCHARR_URL=http://10.0.35.61:9191
+      DISPATCHARR_API_KEY=your_dispatcharr_token_if_any
+      
+      # Security
+      JWT_SECRET=generate_random_32_char_string
+      ADMIN_EMAIL=admin@local
+      ADMIN_PASSWORD=secure_admin_password
+      
+      # Framework Configuration (for Your Claude Engineer)
+      GITHUB_REPO=KeyboardDabbler/iptv-stream-scraper
+      SLACK_CHANNEL=iptv-scraper-updates
+      CODING_AGENT_MODEL=opus
+      ORCHESTRATOR_MODEL=haiku
+    </environment_variables>
+    
+    <external_accounts>
+      - Decodo Proxies: Sign up at decodo.com, create API key, start with $50 plan (10GB)
+      - BBC iPlayer: Use existing UK TV license account
+      - ITV Hub: Free account (UK IP required via proxy)
+      - TheSportsDB: Free API key from thesportsdb.com
+      - Dispatcharr: Already set up at 10.0.35.61:9191
+      - Jellyfin: Already integrated with dispatcharr
+    </external_accounts>
+  </prerequisites>
+
+  <core_features>
+    <phase_1_fta_channels>
+      <priority>HIGHEST - Complete this phase fully before Phase 2 (sports)</priority>
+      
+      <channel_curation>
+        Target: ~50 high-quality English FTA channels (not 12,000+ junk)
+        
+        Channel List (by region):
+        
+        UK (14 channels):
+        - BBC One, BBC Two, BBC News
+        - ITV1, Channel 4, Channel 5
+        - Dave, Yesterday, Quest
+        - Food Network, Really, TLC, Blaze
+        - Bloomberg TV+
+        
+        US (5 channels):
+        - PBS (public broadcasting)
+        - ABC, CBS, NBC (news/events, geo-locked)
+        - Grit TV (westerns/action, popular in rankings)
+        
+        Canada (3 channels):
+        - CBC (national content)
+        - CTV, Global TV
+        
+        Australia (4 channels):
+        - ABC, SBS
+        - 7mate (sports/adventure)
+        - 9Gem (classics/movies)
+        
+        New Zealand (4 channels - expand existing Freeview):
+        - TVNZ 1, TVNZ 2
+        - Three, Prime
+        
+        International/Global (20 channels):
+        - BBC News, Al Jazeera English, NHK World
+        - DW (German English news), France 24
+        - RTÉ One (Irish), CNBC, CNN International
+        - Arirang World (Korean English), CGTN (China English)
+        - TRT World, Euronews English, WION (Indian English)
+        - RT Documentary, i24NEWS English
+        - Bloomberg International, Sky News (UK)
+        - Channel NewsAsia (Singapore), ABC News (Australia)
+        - Arise News (Africa), teleSUR English
+      </channel_curation>
+      
+      <scraping_strategy>
+        Principle: Official sources first (HD quality, EPG data), aggregator fallback
+        
+        Official Sources (Preferred):
+        - BBC/ITV/Channel 4/5: Login via Puppeteer (your UK TV license), extract M3U8/HLS
+        - PBS/CBC: Geo-proxied requests for manifests
+        - Global news channels: Direct HLS/M3U8 extraction (many no auth needed)
+        
+        Aggregator Fallbacks:
+        - Filmon.tv: Free tier, 100+ FTA channels (BBC/ITV knockoffs), use Cheerio for M3U scraping
+        - Freely.tv: UK-focused, 70+ channels, geo-UK
+        - Freeview.co.uk: UK aggregator, app/website scraping
+        
+        Implementation:
+        - Create modular scrapers (see Modular Architecture below)
+        - Official scrapers: Use Puppeteer for login/JS rendering, intercept network requests for M3U8
+        - Aggregator scrapers: Cheerio for HTML parsing (faster, no browser)
+        - Each scraper implements BaseScraper interface for consistency
+      </scraping_strategy>
+      
+      <geo_bypass>
+        Provider: Decodo (formerly Smartproxy) - cost-effective, high success rates
+        
+        Setup:
+        1. Sign up at decodo.com
+        2. Get API key from dashboard
+        3. Configure proxy pools in config/proxies.yaml:
+        
+        ```yaml
+        proxies:
+          uk:
+            - url: http://{DECODO_USERNAME}:{DECODO_PASSWORD}@uk-residential.decodo.com:7000
+            rotation: per_request
+            sticky_session: 10_minutes
+          us:
+            - url: http://{DECODO_USERNAME}:{DECODO_PASSWORD}@us-residential.decodo.com:7000
+            rotation: per_request
+          canada:
+            - url: http://{DECODO_USERNAME}:{DECODO_PASSWORD}@ca-residential.decodo.com:7000
+        ```
+        
+        Integration:
+        - Use proxy-agent lib in Nitro routes: `const agent = new HttpsProxyAgent(proxyUrl)`
+        - Rotation: Random select from pool per request, retry on 403/429 with new proxy
+        - Cost: ~$0.50-1 per GB (minimal for URL scraping, not full stream downloads)
+        - Fallback: Oxylabs ($4/GB) if Decodo IPs get blocked frequently
+      </geo_bypass>
+      
+      <bandwidth_optimization>
+        Principle: Scrape URLs only (low data), stream on-demand via dispatcharr
+        
+        Strategy:
+        - Cache M3U8/HLS URLs in SQLite (periodically refresh via cron, e.g., every 1-2 hours)
+        - When user plays in Jellyfin, dispatcharr fetches stream on-demand (HLS adaptive starts quick)
+        - For logins (BBC): Puppeteer refreshes session tokens/cookies periodically (e.g., hourly), cache in DB
+        - Prevent dropout: Retry logic in scrapers; dispatcharr handles rebuffering on user hardware
+        - No 24/7 streaming: Only generate/cache URLs; actual playback is user-initiated
+      </bandwidth_optimization>
+      
+      <epg_xmltv_integration>
+        Requirement: Generate EPG (Electronic Program Guide) in XMLTV format for dispatcharr
+        
+        Sources:
+        - BBC iPlayer API: Scrape program schedules from live pages (title, start/end, description)
+        - ITV/Channel 4: Similar scraping from schedule pages
+        - Global channels: Use TheSportsDB API for sports, fallback to generic "Live" listings
+        - Fallback: Use existing EPG sources like WebGrab+Plus config or m3u4u.com API
+        
+        Output Format (XMLTV):
+        ```xml
+        <?xml version="1.0" encoding="UTF-8"?>
+        <tv generator-info-name="IPTV Stream Scraper">
+          <channel id="bbc-one-hd.uk">
+            <display-name>BBC One HD</display-name>
+            <icon src="https://example.com/logos/bbc-one.png" />
+          </channel>
+          <programme start="20260206200000 +0000" stop="20260206210000 +0000" channel="bbc-one-hd.uk">
+            <title>Doctor Who</title>
+            <desc>The Doctor faces a new threat...</desc>
+            <category>Drama</category>
+          </programme>
+        </tv>
+        ```
+        
+        Integration:
+        - Scrape EPG data during channel URL refresh (same cron job)
+        - Store in SQLite (channel_id, program_title, start_time, end_time, description)
+        - Generate XMLTV file: /output/epg.xml
+        - POST to dispatcharr: /output/epg/* endpoint
+        - Dispatcharr merges EPG with M3U for Jellyfin's Live TV Guide
+      </epg_xmltv_integration>
+      
+      <m3u_generation>
+        Principle: Separate playlists for official vs fallback, enriched metadata
+        
+        Official Sources M3U (official.m3u):
+        ```m3u
+        #EXTM3U
+        #EXTINF:-1 tvg-id="bbc-one-hd.uk" tvg-name="BBC One HD" tvg-logo="https://example.com/logos/bbc-one.png" group-title="UK",BBC One HD
+        https://bbc-hls-uk.akamaized.net/bbc_one_hd/master.m3u8?token=abc123
+        ```
+        
+        Fallback M3U (filmon.m3u):
+        ```m3u
+        #EXTM3U
+        #EXTINF:-1 tvg-id="bbc-one-filmon.uk" tvg-name="BBC One (Filmon)" tvg-logo="https://filmon.com/logos/bbc-one.png" group-title="UK Fallback",BBC One (Filmon)
+        https://filmon.tv/live/bbc-one-stream.m3u8
+        ```
+        
+        Metadata Fields:
+        - tvg-id: Gracenote-compatible ID for Jellyfin EPG matching
+        - tvg-name: Display name
+        - tvg-logo: High-res channel logo URL (scrape or use static CDN)
+        - group-title: Organize by region/type (UK, US, News, etc.)
+        
+        Dispatcharr Integration:
+        - POST both M3U files to /api/channels endpoint
+        - Dispatcharr merges duplicates (e.g., "BBC One HD" official + Filmon)
+        - Prioritizes official (higher quality), auto-fails over to Filmon if official drops
+      </m3u_generation>
+      
+      <fta_features_summary>
+        Issue 1: BaseScraper Architecture + Database Setup
+        Issue 2: Official Source Scrapers (BBC, ITV, PBS modules)
+        Issue 3: Aggregator Scrapers (Filmon, Freeview modules)
+        Issue 4: Proxy Integration + Geo-Bypass Logic
+        Issue 5: EPG/XMLTV Scraping + M3U Generation
+        Issue 6: Cron Jobs for Periodic Refresh (cache URLs hourly)
+        Issue 7: Dispatcharr API Integration (POST M3U + EPG)
+        Issue 8: FTA Dashboard UI (channel list, manual scrape/test)
+      </fta_features_summary>
+    </phase_1_fta_channels>
+    
+    <phase_2_sports_events>
+      <priority>After Phase 1 FTA is FULLY complete and tested</priority>
+      
+      <sports_sourcing>
+        Event Scheduling:
+        - Use TheSportsDB API (free tier: 20 calls/min) for upcoming events (EPL, NFL, NBA, NHL, Olympics 2026)
+        - Poll daily for next 48 hours: /api/v1/json/{API_KEY}/eventsnextleague.php?id={league_id}
+        - Parse: event ID, teams, start time, league/sport
+        - Store in SQLite for pre-event scraping timer
+        
+        Primary Aggregators (scrape 30-60 min before event):
+        - SportSurge: Reliable, HD links, community-curated
+        - Streameast: Low downtime, multi-sport
+        - Crackstreams: HD focus, NFL/NBA/EPL
+        - LiveTV.sx: Comprehensive coverage
+        - Stream2Watch: Simple, fallback option
+        
+        Direct/Hybrid Sources (fallback if aggregators yield <3 quality links):
+        - HesGoal: Direct pirate embeds, football-focused
+        - RojaDirecta: Multi-sport, link aggregator
+        - Reddit: r/FREEMEDIAHECKYEAH (wiki/video section), r/soccerstreams100 (new posts via Cheerio)
+        - Discords: Public servers (user provides invite links in config)
+        - Forums: awesome-piracy GitHub lists (IPTV.community links, public only)
+      </sports_sourcing>
+      
+      <sports_scraping_workflow>
+        Pre-Event Timer:
+        1. Cron job runs hourly, checks SQLite for events starting in 30-60 min
+        2. Trigger scraper for each event (parallel if multiple)
+        3. Scrape aggregators first (Puppeteer for JS-heavy sites, Cheerio for static)
+        4. Extract stream links (M3U8/HLS URLs, often embedded in iframes)
+        5. If <3 quality links, scrape directs (Reddit latest posts, Discord messages via discord.js if configured)
+        
+        Quality Probing:
+        - Use ffprobe to analyze each link (10s sample to minimize bandwidth):
+          ```bash
+          ffprobe -v error -select_streams v:0 -show_entries stream=width,height,bit_rate,codec_name -of json {url}
+          ```
+        - Extract: resolution (e.g., 1920x1080), bitrate (e.g., 3000kbps), codec (h264/hevc)
+        - For audio: Check language metadata (prefer "eng")
+        - Optional: Frame analysis for channel logos/watermarks (OpenCV, but skip for MVP)
+        
+        Prioritization:
+        - Sort by: Bitrate > Resolution > English audio > Known channel (ESPN/Sky) > No ads
+        - Generate M3U with top 3-5 streams as failovers:
+        ```m3u
+        #EXTM3U
+        #EXTINF:-1 tvg-id="epl-manu-arsenal.sport" tvg-name="EPL: Man Utd vs Arsenal (HD)" group-title="Sports",EPL: Man Utd vs Arsenal
+        https://sportsurge.stream/xyz.m3u8
+        #EXTINF:-1 tvg-id="epl-manu-arsenal.sport" tvg-name="EPL: Man Utd vs Arsenal (Backup 1)" group-title="Sports",EPL Backup 1
+        https://streameast.io/abc.m3u8
+        ```
+      </sports_scraping_workflow>
+      
+      <sports_monitoring_rotation>
+        Dispatcharr Stats Integration:
+        - Poll /proxy/ts/status every 5-10 min for active sports streams
+        - Check metrics: speed (should be ≥1.0), bitrate, buffering events
+        - If speed <1.0 for >3 consecutive checks: Stream is buffering
+        
+        Rotation Logic:
+        - Update M3U to next failover stream (reorder entries in SQLite)
+        - POST updated M3U to dispatcharr: /api/channels
+        - Dispatcharr auto-switches; user sees seamless transition in Jellyfin
+        - Log rotation event for analysis
+        
+        Fallback: If /proxy/ts/status endpoint not available, scrape Stats page via Puppeteer:
+        - Navigate to http://10.0.35.61:9191/stats
+        - Parse table for stream details (speed, bitrate, codec)
+        - Return as JSON for app logic
+      </sports_monitoring_rotation>
+      
+      <sports_features_summary>
+        Issue 9: TheSportsDB API Integration + Event Scheduling
+        Issue 10: Sports Aggregator Scrapers (SportSurge, Streameast, Crackstreams modules)
+        Issue 11: Direct Source Scrapers (Reddit, HesGoal modules; Discord optional)
+        Issue 12: FFmpeg Quality Probing + Stream Prioritization
+        Issue 13: Pre-Event Timer + Automated Scraping
+        Issue 14: Dispatcharr Stats Polling + Rotation Logic
+        Issue 15: Sports Dashboard UI (event calendar, stream quality display)
+      </sports_features_summary>
+    </phase_2_sports_events>
+    
+    <automation_monitoring>
+      <autonomous_operation>
+        Cron Jobs (node-cron):
+        - Every hour: Refresh FTA channel URLs (re-scrape official/aggregators, update SQLite cache)
+        - Every hour: Check for BBC/ITV session expiration (re-login if needed)
+        - Daily at 00:00 UTC: Poll TheSportsDB for upcoming events (next 48 hours)
+        - Every 30 min: Check event start times, trigger pre-event scrapers (30-60 min before)
+        - Every 5 min: Poll dispatcharr stats for active streams, rotate if buffering
+        
+        Error Handling:
+        - Retry logic: 3 attempts with exponential backoff (1s, 5s, 15s)
+        - Proxy rotation: If 403/429 errors, switch to next proxy from pool
+        - Scraper isolation: If one scraper fails (e.g., BBC down), others continue
+        - Fallback cascades: Official → Aggregator → Direct (for channels/events)
+      </autonomous_operation>
+      
+      <notifications_webhooks>
+        Integration: node-webhooks lib + framework's Slack agent
+        
+        Triggers:
+        - Stream uptime <95% over 1 hour: Send alert to Slack (#iptv-scraper-updates)
+        - Scraper fails >3 consecutive times: Email admin + Slack
+        - BBC/ITV login failure: Immediate Slack notification (credentials may need refresh)
+        - Proxy pool exhausted (all IPs blocked): Critical alert
+        
+        Threshold Config (config/monitoring.yaml):
+        ```yaml
+        thresholds:
+          stream_uptime_min: 95  # %
+          scraper_failure_max: 3
+          proxy_ban_threshold: 5  # consecutive 403s
+        notifications:
+          slack_webhook: ${SLACK_WEBHOOK_URL}
+          admin_email: ${ADMIN_EMAIL}
+        ```
+        
+        Slack Message Format:
+        ```
+        :warning: *IPTV Scraper Alert*
+        Channel: BBC One HD
+        Issue: Stream uptime 89% (last 1 hour)
+        Action: Rotated to Filmon fallback
+        Time: 2026-02-06 14:30 UTC
+        ```
+      </notifications_webhooks>
+      
+      <logging_analytics>
+        Winston Configuration:
+        - Console: Info level (for framework agent visibility)
+        - File: logs/app.log (daily rotation, 7 day retention)
+        - Error log: logs/error.log (for debugging)
+        
+        Log Structure (JSON):
+        ```json
+        {
+          "timestamp": "2026-02-06T14:30:00Z",
+          "level": "info",
+          "module": "bbc-scraper",
+          "action": "scrape_channel",
+          "channel": "BBC One HD",
+          "proxy": "uk-residential-123",
+          "duration_ms": 2341,
+          "status": "success",
+          "stream_url": "https://bbc-hls.../master.m3u8"
+        }
+        ```
+        
+        Analytics Dashboard (Phase 3 - optional):
+        - Track scraper success rates over time
+        - Proxy performance (which IPs get blocked, success rates by region)
+        - Stream quality trends (average bitrate, resolution distribution)
+        - User playback stats (if dispatcharr exposes them)
+      </logging_analytics>
+    </automation_monitoring>
+    
+    <dashboard_ui>
+      <authentication>
+        Module: @sidebase/nuxt-auth (JWT-based)
+        
+        Setup:
+        - Install: npm install @sidebase/nuxt-auth
+        - Config in nuxt.config.ts:
+        ```ts
+        export default defineNuxtConfig({
+          modules: ['@sidebase/nuxt-auth'],
+          auth: {
+            provider: {
+              type: 'local',
+              endpoints: {
+                signIn: { path: '/api/auth/login', method: 'post' },
+                signOut: { path: '/api/auth/logout', method: 'post' },
+                getSession: { path: '/api/auth/session', method: 'get' }
+              }
+            },
+            globalAppMiddleware: true
+          }
+        })
+        ```
+        
+        Implementation:
+        - Login page: /pages/login.vue (email/password, JWT stored in cookie)
+        - Admin routes: /pages/admin/* (middleware checks JWT)
+        - Public: / (read-only channel list, no auth)
+        - Secure env vars: Use dotenv-vault for production (encrypt .env)
+      </authentication>
+      
+      <pages_routes>
+        / (Public - Read-Only):
+        - Display curated channel list (grouped by region)
+        - Show uptime status (green/yellow/red indicators)
+        - Link to Jellyfin for actual playback
+        
+        /admin (Protected):
+        - Dashboard overview: Stats cards (channels active, uptime %, last scrape time)
+        - Real-time logs (WebSocket stream from winston)
+        
+        /admin/channels:
+        - Channel list with actions: Manual scrape, Edit, Disable
+        - Test scrape button: Triggers immediate scrape, shows result (URL, quality)
+        
+        /admin/sports:
+        - Event calendar: Upcoming 48 hours from TheSportsDB
+        - Event detail: Scraped streams, quality metrics (bitrate/resolution)
+        - Manual scrape button for testing
+        
+        /admin/config:
+        - Edit proxies: Add/remove Decodo pools
+        - Edit scrapers: Enable/disable specific modules
+        - Edit thresholds: Notification settings
+        
+        /admin/logs:
+        - Filterable log viewer: By module, level, time range
+        - Download logs button (export JSON)
+      </pages_routes>
+      
+      <ui_components>
+        Use Nuxt UI v4 (installed via skills):
+        
+        Key Components:
+        - UCard: Channel/event cards with status badges
+        - UTable: Channel list, event list, log viewer
+        - UButton: Actions (scrape, test, edit)
+        - UBadge: Status indicators (online/offline, HD/SD)
+        - UModal: Edit config, confirm actions
+        - UToast: Success/error notifications (useToast composable)
+        - UChart: Analytics graphs (uptime trends, proxy success rates)
+        
+        Theme:
+        - Dark mode default (better for server monitoring)
+        - Accent color: Orange/amber (#CC785C, Nuxt UI default)
+        - Responsive: Mobile-friendly for monitoring on-the-go
+      </ui_components>
+      
+      <real_time_updates>
+        WebSocket Integration:
+        - Server: Nitro WebSocket support (built-in h3)
+        - Client: useFetch composable with polling OR native WebSocket
+        
+        Implementation:
+        - Dashboard subscribes to /api/ws/stats endpoint
+        - Server pushes updates: Channel status changes, new events, scrape completions
+        - Client updates UI reactively (Pinia store for state)
+        
+        Alternative: Server-Sent Events (SSE) for simpler one-way updates
+      </real_time_updates>
+    </dashboard_ui>
+  </core_features>
+
+  <modular_architecture>
+    <design_principles>
+      Single Responsibility: Each scraper module handles one site/source
+      Interface-Driven: All scrapers implement BaseScraper abstract class
+      Loose Coupling: Dependency injection for proxies, logger, database
+      Error Isolation: Failures in one scraper don't crash others
+      Config-Driven: Enable/disable scrapers via config.yaml
+      Versioning: Modules can be versioned (e.g., bbc-v2.ts if site changes)
+    </design_principles>
+    
+    <base_scraper_class>
+      Location: /server/utils/scrapers/base.ts
+      
+      ```typescript
+      import type { Logger } from 'winston'
+      import type { Database } from 'better-sqlite3'
+      import puppeteer from 'puppeteer'
+      import { HttpsProxyAgent } from 'proxy-agent'
+      
+      export interface StreamMetadata {
+        url: string
+        quality: {
+          resolution: string  // "1920x1080"
+          bitrate: number     // kbps
+          codec: string       // "h264"
+          fps: number
+          language?: string   // "eng"
+        }
+        source: string        // "bbc-official" | "filmon-fallback"
+        channel: string       // "BBC One HD"
+        scrapedAt: Date
+      }
+      
+      export abstract class BaseScraper {
+        constructor(
+          protected config: {
+            proxyPool: string[]
+            logger: Logger
+            db: Database
+          }
+        ) {}
+        
+        // Abstract methods - implemented by each scraper
+        abstract scrape(target: string): Promise<StreamMetadata[]>
+        
+        // Shared utility methods
+        protected async getProxy(country: string): Promise<string> {
+          // Rotate from pool, check SQLite for recently-blocked IPs
+          const pool = this.config.proxyPool.filter(p => p.includes(country))
+          return pool[Math.floor(Math.random() * pool.length)]
+        }
+        
+        protected async probeStream(url: string): Promise<StreamMetadata['quality']> {
+          // Run ffprobe and parse output
+          const { execa } = await import('execa')
+          const { stdout } = await execa('ffprobe', [
+            '-v', 'error',
+            '-select_streams', 'v:0',
+            '-show_entries', 'stream=width,height,bit_rate,codec_name,r_frame_rate',
+            '-of', 'json',
+            url
+          ])
+          const data = JSON.parse(stdout)
+          // Parse and return quality object
+        }
+        
+        protected async initBrowser(proxy: string): Promise<puppeteer.Browser> {
+          return puppeteer.launch({
+            headless: true,
+            args: [`--proxy-server=${proxy}`]
+          })
+        }
+        
+        protected async retry<T>(
+          fn: () => Promise<T>,
+          attempts: number = 3
+        ): Promise<T> {
+          for (let i = 0; i < attempts; i++) {
+            try {
+              return await fn()
+            } catch (error) {
+              if (i === attempts - 1) throw error
+              await new Promise(r => setTimeout(r, 1000 * (i + 1)))
+            }
+          }
+          throw new Error('Retry failed')
+        }
+      }
+      ```
+    </base_scraper_class>
+    
+    <scraper_modules>
+      BBC Scraper (Official - High Priority):
+      Location: /server/utils/scrapers/bbc.ts
+      
+      ```typescript
+      export default class BBCScraper extends BaseScraper {
+        async scrape(channel: string): Promise<StreamMetadata[]> {
+          const proxy = await this.getProxy('uk')
+          const browser = await this.initBrowser(proxy)
+          const page = await browser.newPage()
+          
+          // Login if needed (check cached session first)
+          const session = this.getCachedSession('bbc')
+          if (!session || this.isSessionExpired(session)) {
+            await this.login(page)
+          } else {
+            await page.setCookie(...session.cookies)
+          }
+          
+          // Navigate to live channel page
+          await page.goto(`https://www.bbc.co.uk/iplayer/live/${channel}`)
+          
+          // Intercept network requests to capture M3U8 manifest
+          const streams: string[] = []
+          page.on('response', async (response) => {
+            const url = response.url()
+            if (url.includes('.m3u8')) {
+              streams.push(url)
+            }
+          })
+          
+          // Wait for player to load
+          await page.waitForSelector('.player-container', { timeout: 10000 })
+          
+          browser.close()
+          
+          // Probe quality for each stream
+          const metadata = await Promise.all(
+            streams.map(async url => ({
+              url,
+              quality: await this.probeStream(url),
+              source: 'bbc-official',
+              channel: `BBC ${channel}`,
+              scrapedAt: new Date()
+            }))
+          )
+          
+          return metadata
+        }
+        
+        private async login(page: puppeteer.Page) {
+          await page.goto('https://account.bbc.com/signin')
+          await page.type('#user-identifier-input', process.env.BBC_EMAIL)
+          await page.type('#password-input', process.env.BBC_PASSWORD)
+          await page.click('#submit-button')
+          await page.waitForNavigation()
+          
+          // Cache session cookies
+          const cookies = await page.cookies()
+          this.cacheSession('bbc', { cookies, expiresAt: Date.now() + 3600000 })
+        }
+      }
+      ```
+      
+      Filmon Scraper (Aggregator - Fallback):
+      Location: /server/utils/scrapers/filmon.ts
+      
+      ```typescript
+      import * as cheerio from 'cheerio'
+      import axios from 'axios'
+      
+      export default class FilmonScraper extends BaseScraper {
+        async scrape(channel: string): Promise<StreamMetadata[]> {
+          // Filmon provides M3U playlists directly (no login needed)
+          const { data } = await axios.get(`https://www.filmon.tv/live/${channel}`)
+          const $ = cheerio.load(data)
+          
+          // Extract M3U8 URLs from page (usually in video player data attributes)
+          const streamUrl = $('.player-container').attr('data-stream-url')
+          
+          if (!streamUrl) {
+            throw new Error(`No stream found for ${channel} on Filmon`)
+          }
+          
+          return [{
+            url: streamUrl,
+            quality: await this.probeStream(streamUrl),
+            source: 'filmon-fallback',
+            channel: `${channel} (Filmon)`,
+            scrapedAt: new Date()
+          }]
+        }
+      }
+      ```
+      
+      SportSurge Scraper (Sports Aggregator):
+      Location: /server/utils/scrapers/sportsurge.ts
+      
+      ```typescript
+      export default class SportSurgeScraper extends BaseScraper {
+        async scrape(eventId: string): Promise<StreamMetadata[]> {
+          const proxy = await this.getProxy('us')  // SportSurge may be geo-locked
+          const browser = await this.initBrowser(proxy)
+          const page = await browser.newPage()
+          
+          await page.goto(`https://sportsurge.club/event/${eventId}`)
+          
+          // Wait for stream links to load (JS-rendered)
+          await page.waitForSelector('.stream-link', { timeout: 15000 })
+          
+          // Extract stream links (often in iframes or data attributes)
+          const links = await page.$$eval('.stream-link', els =>
+            els.map(el => el.getAttribute('data-stream-url'))
+          )
+          
+          browser.close()
+          
+          // Probe each link
+          const metadata = await Promise.all(
+            links.filter(Boolean).map(async url => ({
+              url,
+              quality: await this.probeStream(url),
+              source: 'sportsurge',
+              channel: eventId,
+              scrapedAt: new Date()
+            }))
+          )
+          
+          return metadata
+        }
+      }
+      ```
+    </scraper_modules>
+    
+    <scraper_engine>
+      Location: /server/api/scrape/[source].ts (Nitro dynamic route)
+      
+      ```typescript
+      import { BaseScraper } from '~/server/utils/scrapers/base'
+      import BBCScraper from '~/server/utils/scrapers/bbc'
+      import FilmonScraper from '~/server/utils/scrapers/filmon'
+      // ... import other scrapers
+      
+      export default defineEventHandler(async (event) => {
+        const source = getRouterParam(event, 'source')  // 'bbc' | 'filmon' | etc.
+        const { target } = getQuery(event)  // channel or event ID
+        
+        // Load config
+        const config = await loadConfig()
+        
+        // Initialize scraper
+        const scraperMap: Record<string, typeof BaseScraper> = {
+          bbc: BBCScraper,
+          filmon: FilmonScraper,
+          // ... other scrapers
+        }
+        
+        const ScraperClass = scraperMap[source]
+        if (!ScraperClass) {
+          throw createError({ statusCode: 404, message: 'Scraper not found' })
+        }
+        
+        const scraper = new ScraperClass({
+          proxyPool: config.proxies[source] || config.proxies.default,
+          logger: useLogger(),
+          db: useDatabase()
+        })
+        
+        // Scrape with retries
+        try {
+          const streams = await scraper.scrape(target)
+          
+          // Cache results in SQLite
+          await cacheStreams(streams)
+          
+          return { success: true, streams }
+        } catch (error) {
+          logger.error('Scrape failed', { source, target, error })
+          
+          // Try fallback scraper if available
+          if (source !== 'filmon') {
+            return $fetch(`/api/scrape/filmon?target=${target}`)
+          }
+          
+          throw createError({ statusCode: 500, message: 'All scrapers failed' })
+        }
+      })
+      ```
+    </scraper_engine>
+  </modular_architecture>
+
+  <database_schema>
+    SQLite Tables (better-sqlite3):
+    
+    ```sql
+    -- Channel URLs Cache
+    CREATE TABLE channels (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      region TEXT,
+      tvg_id TEXT UNIQUE,
+      logo_url TEXT,
+      group_title TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+    
+    -- Stream URLs (cached from scrapers)
+    CREATE TABLE streams (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      channel_id INTEGER,
+      url TEXT NOT NULL,
+      source TEXT,  -- 'bbc-official' | 'filmon-fallback'
+      quality_resolution TEXT,
+      quality_bitrate INTEGER,
+      quality_codec TEXT,
+      quality_fps INTEGER,
+      quality_language TEXT,
+      scraped_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      expires_at DATETIME,
+      is_active BOOLEAN DEFAULT 1,
+      FOREIGN KEY (channel_id) REFERENCES channels(id)
+    );
+    
+    -- Session Tokens (BBC, ITV logins)
+    CREATE TABLE sessions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      service TEXT NOT NULL,  -- 'bbc' | 'itv'
+      cookies TEXT,  -- JSON-serialized cookies
+      expires_at DATETIME,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+    
+    -- Sports Events
+    CREATE TABLE sports_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      external_id TEXT UNIQUE,  -- TheSportsDB event ID
+      league TEXT,
+      sport TEXT,
+      home_team TEXT,
+      away_team TEXT,
+      start_time DATETIME,
+      status TEXT,  -- 'upcoming' | 'in_progress' | 'completed'
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+    
+    -- Sports Event Streams (many-to-one)
+    CREATE TABLE sports_streams (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      event_id INTEGER,
+      url TEXT NOT NULL,
+      source TEXT,  -- 'sportsurge' | 'streameast' | etc.
+      quality_resolution TEXT,
+      quality_bitrate INTEGER,
+      priority INTEGER,  -- 1=primary, 2=backup1, etc.
+      scraped_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (event_id) REFERENCES sports_events(id)
+    );
+    
+    -- EPG Programs
+    CREATE TABLE epg_programs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      channel_id INTEGER,
+      title TEXT,
+      description TEXT,
+      category TEXT,
+      start_time DATETIME,
+      end_time DATETIME,
+      FOREIGN KEY (channel_id) REFERENCES channels(id)
+    );
+    
+    -- Proxy Performance Tracking
+    CREATE TABLE proxy_stats (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      proxy_url TEXT,
+      country TEXT,
+      success_count INTEGER DEFAULT 0,
+      failure_count INTEGER DEFAULT 0,
+      last_blocked_at DATETIME,
+      last_used_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+    
+    -- Scraper Logs (for analytics)
+    CREATE TABLE scraper_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      scraper TEXT,
+      target TEXT,
+      duration_ms INTEGER,
+      status TEXT,  -- 'success' | 'failure'
+      error_message TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+    ```
+  </database_schema>
+
+  <api_endpoints>
+    Nitro Server Routes:
+    
+    /api/auth/login - POST - Admin login (email/password, returns JWT)
+    /api/auth/logout - POST - Logout (invalidate JWT)
+    /api/auth/session - GET - Get current session
+    
+    /api/channels - GET - List all channels with cached streams
+    /api/channels/:id - GET - Get channel details
+    /api/channels/:id/scrape - POST - Manual scrape for channel
+    /api/channels/:id/test - POST - Test scrape (returns URL without caching)
+    
+    /api/sports/events - GET - List upcoming events (next 48h)
+    /api/sports/events/:id - GET - Event details with scraped streams
+    /api/sports/events/:id/scrape - POST - Manual scrape for event
+    /api/sports/sync - POST - Sync events from TheSportsDB API
+    
+    /api/scrape/:source - POST - Generic scraper endpoint (see Modular Architecture)
+    
+    /api/m3u/official - GET - Generate official.m3u from cached streams
+    /api/m3u/fallback - GET - Generate filmon.m3u from fallback streams
+    /api/m3u/sports - GET - Generate sports.m3u for upcoming/active events
+    
+    /api/epg/xmltv - GET - Generate EPG in XMLTV format
+    /api/epg/refresh - POST - Refresh EPG data from sources
+    
+    /api/dispatcharr/push - POST - Push M3U + EPG to dispatcharr
+    /api/dispatcharr/stats - GET - Poll dispatcharr /proxy/ts/status
+    
+    /api/proxies/test - POST - Test proxy connectivity
+    /api/proxies/rotate - POST - Force proxy rotation
+    
+    /api/logs - GET - Retrieve logs (paginated, filterable)
+    /api/stats/overview - GET - Dashboard stats (uptime, scraper success rates)
+    
+    /api/ws/stats - WebSocket - Real-time updates for dashboard
+  </api_endpoints>
+
+  <configuration_files>
+    config/proxies.yaml:
+    ```yaml
+    provider: decodo
+    pools:
+      uk:
+        - url: http://${DECODO_USERNAME}:${DECODO_PASSWORD}@uk-residential.decodo.com:7000
+          sticky_session: 10m
+      us:
+        - url: http://${DECODO_USERNAME}:${DECODO_PASSWORD}@us-residential.decodo.com:7000
+      canada:
+        - url: http://${DECODO_USERNAME}:${DECODO_PASSWORD}@ca-residential.decodo.com:7000
+    rotation:
+      strategy: random
+      retry_on: [403, 429, 503]
+      max_retries: 3
+    fallback:
+      provider: oxylabs
+      enabled: false
+    ```
+    
+    config/scrapers.yaml:
+    ```yaml
+    fta:
+      - name: bbc
+        enabled: true
+        priority: 1
+        country: uk
+        requires_auth: true
+      - name: itv
+        enabled: true
+        priority: 1
+        country: uk
+        requires_auth: true
+      - name: filmon
+        enabled: true
+        priority: 2
+        country: global
+        requires_auth: false
+    sports:
+      - name: sportsurge
+        enabled: true
+        priority: 1
+      - name: streameast
+        enabled: true
+        priority: 2
+    ```
+    
+    config/monitoring.yaml:
+    ```yaml
+    thresholds:
+      stream_uptime_min: 95  # percent
+      scraper_failure_max: 3
+      proxy_ban_threshold: 5
+    notifications:
+      slack:
+        enabled: true
+        channel: iptv-scraper-updates
+      email:
+        enabled: true
+        to: ${ADMIN_EMAIL}
+    cron:
+      fta_refresh: '0 * * * *'  # Every hour
+      sports_sync: '0 0 * * *'  # Daily at midnight
+      epg_refresh: '0 */2 * * *'  # Every 2 hours
+    ```
+  </configuration_files>
+
+  <init_script>
+    init.sh (generated in project root):
+    
+    ```bash
+    #!/bin/bash
+    set -e
+    
+    echo "🚀 Initializing IPTV Stream Scraper..."
+    
+    # Check system dependencies
+    echo "📋 Checking system dependencies..."
+    
+    if ! command -v node &> /dev/null; then
+        echo "❌ Node.js not found. Install via nvm: curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.7/install.sh | bash"
+        exit 1
+    fi
+    
+    if ! command -v docker &> /dev/null; then
+        echo "⚠️  Docker not found. Install: sudo apt install docker.io docker-compose"
+        exit 1
+    fi
+    
+    if ! command -v ffmpeg &> /dev/null; then
+        echo "⚠️  FFmpeg not found. Installing..."
+        sudo apt update && sudo apt install -y ffmpeg
+    fi
+    
+    # Install Node dependencies
+    echo "📦 Installing Node dependencies..."
+    npm install
+    
+    # Install Claude Code skills
+    echo "🛠️  Installing Claude Code skills..."
+    npx skills add https://github.com/onmax/nuxt-skills --skill nuxt
+    npx skills add https://github.com/onmax/nuxt-skills --skill nuxt-ui
+    npx skills add https://github.com/onmax/nuxt-skills --skill vue
+    npx skills add https://github.com/onmax/nuxt-skills --skill vueuse
+    npx skills add https://github.com/onmax/nuxt-skills --skill reka-ui
+    
+    # Initialize database
+    echo "🗄️  Initializing SQLite database..."
+    node scripts/init-db.js
+    
+    # Start FlareSolverr (CAPTCHA bypass)
+    echo "🐳 Starting FlareSolverr container..."
+    docker run -d \
+      --name flaresolverr \
+      --restart unless-stopped \
+      -p 8191:8191 \
+      ghcr.io/flaresolverr/flaresolverr:latest
+    
+    # Check environment variables
+    echo "🔐 Checking environment variables..."
+    if [ ! -f .env ]; then
+        echo "❌ .env file not found. Copy .env.example and configure it."
+        exit 1
+    fi
+    
+    source .env
+    
+    if [ -z "$DECODO_API_KEY" ]; then
+        echo "⚠️  DECODO_API_KEY not set. Sign up at decodo.com"
+    fi
+    
+    if [ -z "$BBC_EMAIL" ]; then
+        echo "⚠️  BBC_EMAIL not set. Configure UK TV license credentials in .env"
+    fi
+    
+    # Build Nuxt app
+    echo "🏗️  Building Nuxt application..."
+    npm run build
+    
+    # Start development server
+    echo "✅ Setup complete!"
+    echo ""
+    echo "📡 Starting development server on http://localhost:3000"
+    echo "📊 Dashboard will be available at http://localhost:3000/admin"
+    echo ""
+    npm run dev
+    ```
+  </init_script>
+
+  <testing_strategy>
+    Unit Tests (Vitest):
+    - Test each scraper module independently with mocked responses
+    - Test proxy rotation logic
+    - Test database CRUD operations
+    - Test M3U/XMLTV generation
+    
+    Integration Tests:
+    - Test end-to-end scraping flow (mock external sites)
+    - Test dispatcharr API integration (mock endpoints)
+    - Test cron job execution
+    
+    E2E Tests (Playwright MCP):
+    - Navigate to dashboard: http://localhost:3000/admin
+    - Login with admin credentials
+    - Click "Scrape BBC One" button
+    - Verify stream URL appears in results
+    - Take screenshot as evidence
+    - Test event calendar page
+    - Verify real-time updates (WebSocket)
+    
+    Manual Testing Checklist:
+    - [ ] FTA channels scrape successfully with UK proxy
+    - [ ] Filmon fallback works when official fails
+    - [ ] Sports events sync from TheSportsDB
+    - [ ] Pre-event scraping triggers 30 min before
+    - [ ] FFmpeg probing returns quality metrics
+    - [ ] M3U + EPG pushed to dispatcharr successfully
+    - [ ] Dashboard shows real-time updates
+    - [ ] Slack notifications sent on failures
+    - [ ] Stream rotation works when buffering detected
+  </testing_strategy>
+
+  <deployment_guide>
+    Production Deployment:
+    
+    1. Server Setup (Ubuntu 24.04 LTS):
+       ```bash
+       sudo apt update && sudo apt upgrade -y
+       sudo apt install -y nodejs npm docker.io docker-compose ffmpeg
+       ```
+    
+    2. Clone Repository:
+       ```bash
+       cd /opt
+       git clone https://github.com/KeyboardDabbler/iptv-stream-scraper.git
+       cd iptv-stream-scraper
+       ```
+    
+    3. Configure Environment:
+       ```bash
+       cp .env.example .env
+       nano .env  # Fill in Decodo API key, BBC credentials, etc.
+       ```
+    
+    4. Encrypt Environment Variables (Production):
+       ```bash
+       npm install -g dotenv-vault
+       npx dotenv-vault login
+       npx dotenv-vault push
+       npx dotenv-vault keys production
+       # Store DOTENV_KEY in server env
+       ```
+    
+    5. Run Init Script:
+       ```bash
+       chmod +x init.sh
+       ./init.sh
+       ```
+    
+    6. Set Up Systemd Service:
+       ```bash
+       sudo nano /etc/systemd/system/iptv-scraper.service
+       ```
+       
+       ```ini
+       [Unit]
+       Description=IPTV Stream Scraper
+       After=network.target docker.service
+       
+       [Service]
+       Type=simple
+       User=www-data
+       WorkingDirectory=/opt/iptv-stream-scraper
+       Environment="NODE_ENV=production"
+       Environment="DOTENV_KEY=dotenv://:key_xxx"
+       ExecStart=/usr/bin/npm start
+       Restart=always
+       RestartSec=10
+       
+       [Install]
+       WantedBy=multi-user.target
+       ```
+       
+       ```bash
+       sudo systemctl enable iptv-scraper
+       sudo systemctl start iptv-scraper
+       ```
+    
+    7. Set Up Nginx Reverse Proxy (Optional):
+       ```nginx
+       server {
+           listen 80;
+           server_name iptv-scraper.local;
+           
+           location / {
+               proxy_pass http://localhost:3000;
+               proxy_http_version 1.1;
+               proxy_set_header Upgrade $http_upgrade;
+               proxy_set_header Connection 'upgrade';
+               proxy_set_header Host $host;
+               proxy_cache_bypass $http_upgrade;
+           }
+       }
+       ```
+    
+    8. Monitor Logs:
+       ```bash
+       sudo journalctl -u iptv-scraper -f
+       tail -f logs/app.log
+       ```
+    
+    Docker Deployment (Alternative):
+    ```dockerfile
+    FROM node:20-alpine
+    WORKDIR /app
+    COPY package*.json ./
+    RUN npm ci --only=production
+    COPY . .
+    RUN npm run build
+    EXPOSE 3000
+    CMD ["npm", "start"]
+    ```
+    
+    ```bash
+    docker build -t iptv-scraper .
+    docker run -d \
+      --name iptv-scraper \
+      --restart unless-stopped \
+      -p 3000:3000 \
+      -v /opt/iptv-scraper/config:/app/config \
+      -v /opt/iptv-scraper/logs:/app/logs \
+      -v /opt/iptv-scraper/.env:/app/.env \
+      iptv-scraper
+    ```
+  </deployment_guide>
+
+  <success_criteria>
+    Phase 1 (FTA) Complete When:
+    - [ ] All ~50 FTA channels scrape successfully (official + fallback)
+    - [ ] Proxy rotation works (UK/US/Canada pools)
+    - [ ] BBC/ITV login sessions persist and refresh hourly
+    - [ ] M3U playlists generated with tvg-id, logos, groups
+    - [ ] EPG/XMLTV scraped and formatted correctly
+    - [ ] Dispatcharr successfully imports M3U + EPG
+    - [ ] Channels playable in Jellyfin with Live TV Guide
+    - [ ] Dashboard shows channel list, uptime, logs
+    - [ ] Cron jobs run hourly without errors
+    - [ ] Slack notifications sent on scraper failures
+    - [ ] Stream uptime >95% over 24 hours
+    - [ ] Playwright tests pass (login, scrape, display results)
+    
+    Phase 2 (Sports) Complete When:
+    - [ ] TheSportsDB API syncs events daily
+    - [ ] Pre-event scraping triggers 30-60 min before
+    - [ ] 5+ aggregators scrape successfully (SportSurge, Streameast, etc.)
+    - [ ] FFmpeg probing returns bitrate/resolution for all streams
+    - [ ] Streams prioritized by quality (HD first)
+    - [ ] Sports M3U generated with 3-5 failovers per event
+    - [ ] Dispatcharr stats API polled every 5 min
+    - [ ] Stream rotation works when buffering detected
+    - [ ] Event calendar displays upcoming 48 hours
+    - [ ] Manual event scrape test works from dashboard
+    - [ ] 80% of events have ≥3 quality streams
+    - [ ] Real-time updates via WebSocket functional
+    
+    Overall Success:
+    - [ ] Autonomous operation: 7 days without manual intervention
+    - [ ] All Linear issues marked Done with screenshot evidence
+    - [ ] GitHub PR created with full codebase
+    - [ ] Documentation complete (README, API docs, troubleshooting)
+    - [ ] Production deployment successful on Ubuntu server
+    - [ ] User feedback: "Better than paid IPTV services"
+  </success_criteria>
+
+  <notes_for_coding_agent>
+    Skills Integration:
+    - After init.sh runs, skills are available via npx skills get [skill-name]
+    - Reference skills in prompts: "Follow Nuxt 4+ patterns from nuxt skill"
+    - For Nuxt UI components: "Use UCard, UButton per nuxt-ui skill"
+    - For Vue composables: "Use useFetch, useState per vue skill"
+    
+    File Creation:
+    - ALWAYS use Write tool for files (no bash heredocs, they're blocked)
+    - Create SQLite schema: scripts/init-db.js (runs CREATE TABLE statements)
+    - Modular scrapers: /server/utils/scrapers/[name].ts
+    - Nitro routes: /server/api/[...path].ts
+    - Nuxt pages: /pages/[...path].vue
+    
+    Browser Testing:
+    - Test dashboard UI with Playwright MCP tools
+    - Navigate to http://localhost:3000/admin
+    - Login with JWT (use mcp__playwright__browser_type)
+    - Test scrape buttons (mcp__playwright__browser_click)
+    - Take screenshots for Linear evidence
+    
+    Proxy Handling:
+    - Read DECODO credentials from .env
+    - Use HttpsProxyAgent in axios/puppeteer
+    - Implement rotation in BaseScraper.getProxy()
+    - Log proxy usage in SQLite (proxy_stats table)
+    
+    FFmpeg Integration:
+    - Use execa to run ffprobe: execa('ffprobe', [...args])
+    - Parse JSON output for quality metrics
+    - Timeout after 30s for hanging streams
+    - Handle errors gracefully (invalid URLs, geo-blocks)
+    
+    Dispatcharr Integration:
+    - POST M3U to http://10.0.35.61:9191/api/channels
+    - If /proxy/ts/status 404: Scrape Stats page via Puppeteer fallback
+    - Parse dispatcharr response for channel IDs
+    - Use returned IDs for rotation updates
+    
+    Security:
+    - Never log passwords/API keys
+    - Use JWT for dashboard auth (httpOnly cookies)
+    - Sanitize user inputs in scrape endpoints
+    - Rate-limit API routes (10 req/min per IP)
+    
+    Error Handling:
+    - Wrap all scrapers in try/catch
+    - Log to winston with context (scraper, target, error)
+    - Return 500 with message: "Scraper failed, check logs"
+    - Trigger webhook notification on persistent failures
+    
+    Code Quality:
+    - TypeScript strict mode
+    - ESLint + Prettier (Nuxt defaults)
+    - Organize by feature: scrapers/, api/, pages/
+    - Export types: export type { StreamMetadata }
+    - Document complex logic with JSDoc
+    
+    Testing:
+    - Write unit tests for scrapers (mock axios/puppeteer)
+    - Integration test: /api/m3u/official returns valid M3U
+    - E2E test: Dashboard loads, scrape button works
+    - Provide screenshot evidence for each feature
+  </notes_for_coding_agent>
+</project_specification>
